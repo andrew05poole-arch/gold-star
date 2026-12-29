@@ -7,11 +7,12 @@
  * `USE_REAL_HEALTH_PROVIDER` flag below. No consuming component needs to
  * change regardless of which is active — both implement `StepDataProvider`.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { currentUser } from './mockData';
 import { normalizeSteps } from './normalize';
-import { upsertTodayStepRecord } from './api/stepRecords';
 import { buildInclusiveLocalDateRange, localDateKey } from './dateRange';
+import { getStepSyncState, hasStepSyncStarted, subscribeStepSync, syncSteps } from './stepSync';
 import type { HistoricalStepQuery, PermissionStatus, StepDay, StepSnapshot } from './types';
 
 export interface StepDataProvider {
@@ -149,42 +150,51 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Re-read steps from the provider and write today's count through to the
+ * server, right now. Shared by Home's pull-to-refresh and Profile's
+ * "Sync now" button; safe to call while a sync is already running (it joins
+ * the in-flight one). Never rejects — check `syncFailed` afterwards.
+ */
+export function syncNow(): Promise<void> {
+  return syncSteps(activeProvider);
+}
+
+/**
+ * Today's steps + sync status, shared across every screen (see
+ * lib/stepSync.ts). Syncs:
+ *   - once, the first time any screen mounts this hook after launch (and
+ *     again on a later mount if the last attempt failed);
+ *   - again every time the app returns to the foreground (#80), so steps
+ *     walked while the app was in the background show up on resume;
+ *   - on demand via the returned `syncNow` (pull-to-refresh, "Sync now").
+ *
+ * True background sync (expo-task-manager / BackgroundFetch while the app
+ * isn't open) is a separate, larger follow-up — it needs native config and
+ * device testing.
+ */
 export function useStepData() {
-  const [data, setData] = useState<StepSnapshot | null>(null);
+  const sync = useSyncExternalStore(subscribeStepSync, getStepSyncState, getStepSyncState);
   const [permissionStatus, setPermissionStatus] = useState<PermissionStatus>('undetermined');
-  const [isLoading, setIsLoading] = useState(true);
-  // Outcome of the best-effort background write-through below — surfaced so
-  // screens (see app/(tabs)/home.tsx) can show a "last synced Xm ago" status
-  // line and warn when the write silently failed.
-  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
-  const [syncFailed, setSyncFailed] = useState(false);
   const mounted = useRef(true);
 
   useEffect(() => {
     mounted.current = true;
-    activeProvider
-      .getSnapshot()
-      .then((snapshot) => {
-        if (mounted.current) setData(snapshot);
-        // Best-effort write-through so streaks/leaderboard/rival operate on real
-        // persisted rows even while the sensor layer itself is still mocked. No-ops
-        // (silently) if the user has no session/profile yet.
-        upsertTodayStepRecord(snapshot.todaySteps, snapshot.source)
-          .then(() => {
-            if (mounted.current) {
-              setLastSyncedAt(new Date());
-              setSyncFailed(false);
-            }
-          })
-          .catch(() => {
-            if (mounted.current) setSyncFailed(true);
-          });
-      })
-      .finally(() => {
-        if (mounted.current) setIsLoading(false);
-      });
+    // First screen to mount after launch kicks off the initial sync. A
+    // screen mounting after a *failed* run retries too — e.g. onboarding's
+    // early attempt can fail before the profile row exists, and Home
+    // shouldn't inherit that stale failure.
+    if (!hasStepSyncStarted() || getStepSyncState().syncFailed) syncNow();
+
+    let previousAppState: AppStateStatus = AppState.currentState;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active' && previousAppState !== 'active') syncNow();
+      previousAppState = next;
+    });
+
     return () => {
       mounted.current = false;
+      subscription.remove();
     };
   }, []);
 
@@ -194,5 +204,14 @@ export function useStepData() {
     return status;
   }
 
-  return { data, permissionStatus, isLoading, requestPermission, lastSyncedAt, syncFailed };
+  return {
+    data: sync.data,
+    permissionStatus,
+    isLoading: sync.isLoading,
+    isSyncing: sync.isSyncing,
+    requestPermission,
+    lastSyncedAt: sync.lastSyncedAt,
+    syncFailed: sync.syncFailed,
+    syncNow,
+  };
 }

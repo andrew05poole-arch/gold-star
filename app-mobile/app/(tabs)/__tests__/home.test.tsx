@@ -158,3 +158,37 @@ describe('Home active-challenge card', () => {
     await findByText('challenges down');
   });
 });
+
+describe('Home step sync status (#81 / #80)', () => {
+  beforeEach(() => {
+    mockGetRivalStatus.mockResolvedValue({ name: 'Echo', difficultyBand: 'even', yourSteps: 1, rivalSteps: 1 });
+    mockGetMyStreak.mockResolvedValue({ currentLength: 3, longestLength: 3, freezesRemaining: 2 });
+    mockGetChallenges.mockResolvedValue([]);
+    mockUseRouter.mockReturnValue({ push: jest.fn() });
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('lets the user retry straight from a failed-sync message', async () => {
+    const syncNow = jest.fn().mockResolvedValue(undefined);
+    mockUseStepData.mockReturnValue({ data: snapshot, isLoading: false, isSyncing: false, syncFailed: true, lastSyncedAt: null, syncNow });
+
+    const { findByText } = await render(<Home />);
+
+    fireEvent.press(await findByText('Sync failed · Tap to retry'));
+    expect(syncNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a retry instead of an endless spinner when the first step read fails', async () => {
+    const syncNow = jest.fn().mockResolvedValue(undefined);
+    mockUseStepData.mockReturnValue({ data: null, isLoading: false, isSyncing: false, syncFailed: true, lastSyncedAt: null, syncNow });
+
+    const { findByText } = await render(<Home />);
+
+    await findByText("Couldn't read your steps");
+    fireEvent.press(await findByText('Try again'));
+    expect(syncNow).toHaveBeenCalledTimes(1);
+  });
+});
