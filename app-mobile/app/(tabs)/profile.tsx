@@ -20,6 +20,7 @@ import { showAlert } from '@/lib/alert';
 import { formatSteps } from '@/lib/format';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { Avatar } from '@/components/Avatar';
+import { HealthConnectionCard } from '@/components/HealthConnectionCard';
 import { Card } from '@/components/Card';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Text } from '@/components/Text';
@@ -251,6 +252,8 @@ export default function Profile() {
           </Text>
         </Card>
       )}
+
+      <HealthConnectionCard />
 
       {profile && (
         <View style={styles.section}>

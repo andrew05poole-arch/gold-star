@@ -11,6 +11,7 @@ import { addFriendByReferralCode } from '@/lib/api/leaderboard';
 import { importHistoricalSteps } from '@/lib/historicalStepImport';
 import { track } from '@/lib/analytics';
 import { showAlert } from '@/lib/alert';
+import { describeHealthConnection } from '@/lib/healthConnectionCopy';
 import type { HistoricalImportResult, ImportRangeDays } from '@/lib/types';
 import { Text } from '@/components/Text';
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -79,6 +80,19 @@ export default function Onboarding() {
     if (status === 'granted') {
       track('health_permission_granted', { platform: Platform.OS });
       setStep('import');
+      return;
+    }
+
+    if (status === 'unsupported') {
+      // Health Connect missing/outdated, no HealthKit, web, or a build
+      // without the native module — asking again won't help, so don't
+      // tell them to "grant this later" (#79).
+      track('health_permission_unsupported', { platform: Platform.OS });
+      const copy = describeHealthConnection(status, Platform.OS);
+      const body = copy.primaryAction ? `${copy.body} You can also do this later from your Profile.` : copy.body;
+      showAlert(copy.title, body, [
+        { text: 'OK', onPress: navigateHome },
+      ]);
       return;
     }
 

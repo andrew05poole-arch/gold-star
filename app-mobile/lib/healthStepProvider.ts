@@ -27,6 +27,10 @@
  *   5. Deny permission on both platforms and confirm `requestPermission()`
  *      resolves `'denied'` (not a thrown error) and the app falls back
  *      gracefully (see `useStepData.ts`'s `permissionStatus` handling).
+ *   5b. Android without Health Connect installed (Android 13 or lower), or
+ *      with an outdated Health Connect: confirm `requestPermission()`
+ *      resolves `'unsupported'` and Profile shows the "Not available on this
+ *      device" copy with a "Check again" button (#79).
  *   6. Confirm `info.plist` / `AndroidManifest.xml` entries added by the
  *      libraries' Expo config plugins (see `app.json` `plugins`) actually
  *      land in the generated native project (`npx expo prebuild --clean`).
@@ -73,16 +77,60 @@ function startOfDay(d: Date): Date {
 }
 
 // ---------------------------------------------------------------------------
+// Native module loaders
+// ---------------------------------------------------------------------------
+// Plain lazy `require`s (not `await import()`): still only evaluated when a
+// health call actually runs, so Expo Go / web never touch the native
+// modules, but — unlike dynamic `import()` — Jest can load them, so the
+// permission logic below is unit-tested (lib/__tests__/healthStepProvider.test.ts).
+
+type HealthKitModule = typeof import('react-native-health').default;
+type HealthConnectModule = typeof import('react-native-health-connect');
+
+function loadHealthKit(): HealthKitModule {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const mod = require('react-native-health');
+  // The package sets `module.exports = HealthKit` (CommonJS), so there's no
+  // `.default` at runtime; tolerate either shape.
+  return (mod?.default ?? mod) as HealthKitModule;
+}
+
+function loadHealthConnect(): HealthConnectModule {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  return require('react-native-health-connect') as HealthConnectModule;
+}
+
+// ---------------------------------------------------------------------------
 // iOS: HealthKit via react-native-health
 // ---------------------------------------------------------------------------
 
+/** HealthKit exists on every iPhone, but not on every iPad/older iPadOS. */
+function isHealthKitAvailable(AppleHealthKit: HealthKitModule): Promise<boolean> {
+  return new Promise((resolve) => {
+    AppleHealthKit.isAvailable((error, available) => resolve(!error && !!available));
+  });
+}
+
+async function getHealthKitPermissionStatus(): Promise<PermissionStatus> {
+  const AppleHealthKit = loadHealthKit();
+  if (!(await isHealthKitAvailable(AppleHealthKit))) return 'unsupported';
+  // iOS never reveals whether a *read* permission was granted, so the best
+  // we can say without prompting is "unknown".
+  return 'undetermined';
+}
+
 async function requestHealthKitPermission(): Promise<PermissionStatus> {
-  const AppleHealthKit = (await import('react-native-health')).default;
-  const { HealthPermission } = await import('react-native-health');
+  const AppleHealthKit = loadHealthKit();
+  if (!(await isHealthKitAvailable(AppleHealthKit))) return 'unsupported';
 
   const permissions = {
     permissions: {
-      read: [HealthPermission.StepCount, HealthPermission.DistanceWalkingRunning],
+      // `HealthPermission` is a type-only enum in react-native-health's
+      // .d.ts — it doesn't exist at runtime (the package's index.js only
+      // exports the native module + `Constants`), so reading it threw and
+      // every iOS permission request silently failed. The runtime values
+      // live on `Constants.Permissions`.
+      read: [AppleHealthKit.Constants.Permissions.StepCount, AppleHealthKit.Constants.Permissions.DistanceWalkingRunning],
       write: [],
     },
   };
@@ -124,7 +172,7 @@ function getStepsForDay(AppleHealthKit: typeof import('react-native-health').def
 }
 
 async function getHealthKitSnapshot(): Promise<StepSnapshot> {
-  const AppleHealthKit = (await import('react-native-health')).default;
+  const AppleHealthKit = loadHealthKit();
   const today = startOfDay(new Date());
 
   const days: Date[] = [];
@@ -165,7 +213,7 @@ async function getHealthKitSnapshot(): Promise<StepSnapshot> {
  * "no samples existed to query" in the shape this library exposes today.
  */
 async function getHealthKitHistoricalDays(query: HistoricalStepQuery): Promise<StepDay[]> {
-  const AppleHealthKit = (await import('react-native-health')).default;
+  const AppleHealthKit = loadHealthKit();
   const days = clampHistoricalRange(query);
   const records: StepDay[] = [];
   for (const batch of chunk(days, HISTORICAL_FETCH_BATCH_SIZE)) {
@@ -185,16 +233,39 @@ async function getHealthKitHistoricalDays(query: HistoricalStepQuery): Promise<S
 // Android: Health Connect via react-native-health-connect
 // ---------------------------------------------------------------------------
 
-async function requestHealthConnectPermission(): Promise<PermissionStatus> {
-  const HealthConnect = await import('react-native-health-connect');
+/**
+ * Health Connect is a separate app on Android 13 and lower (built in from
+ * Android 14). If it's missing or too old to use, no permission prompt can
+ * appear — that's 'unsupported', not 'denied'. Returns the initialized
+ * module, or null when unsupported.
+ */
+async function initHealthConnect(): Promise<HealthConnectModule | null> {
+  const HealthConnect = loadHealthConnect();
+  const sdkStatus = await HealthConnect.getSdkStatus();
+  if (sdkStatus !== HealthConnect.SdkAvailabilityStatus.SDK_AVAILABLE) return null;
   const initialized = await HealthConnect.initialize();
-  if (!initialized) return 'denied';
+  return initialized ? HealthConnect : null;
+}
+
+function hasStepsReadPermission(permissions: readonly unknown[]): boolean {
+  return permissions.some((p: any) => p.recordType === 'Steps' && p.accessType === 'read');
+}
+
+async function getHealthConnectPermissionStatus(): Promise<PermissionStatus> {
+  const HealthConnect = await initHealthConnect();
+  if (!HealthConnect) return 'unsupported';
+  const granted = await HealthConnect.getGrantedPermissions();
+  // Health Connect doesn't distinguish "never asked" from "declined", so
+  // anything short of granted reads as "not connected yet".
+  return hasStepsReadPermission(granted) ? 'granted' : 'undetermined';
+}
+
+async function requestHealthConnectPermission(): Promise<PermissionStatus> {
+  const HealthConnect = await initHealthConnect();
+  if (!HealthConnect) return 'unsupported';
 
   const granted = await HealthConnect.requestPermission([{ accessType: 'read', recordType: 'Steps' }]);
-  const hasStepsRead = granted.some(
-    (p: any) => p.recordType === 'Steps' && p.accessType === 'read',
-  );
-  return hasStepsRead ? 'granted' : 'denied';
+  return hasStepsReadPermission(granted) ? 'granted' : 'denied';
 }
 
 function getStepsForDayHealthConnect(
@@ -211,7 +282,7 @@ function getStepsForDayHealthConnect(
 }
 
 async function getHealthConnectSnapshot(): Promise<StepSnapshot> {
-  const HealthConnect = await import('react-native-health-connect');
+  const HealthConnect = loadHealthConnect();
   const today = startOfDay(new Date());
 
   const days: Date[] = [];
@@ -242,7 +313,7 @@ async function getHealthConnectSnapshot(): Promise<StepSnapshot> {
 
 /** Historical import counterpart to getHealthKitHistoricalDays — see its doc comment for the batching/zero-vs-missing rationale, which applies identically here. */
 async function getHealthConnectHistoricalDays(query: HistoricalStepQuery): Promise<StepDay[]> {
-  const HealthConnect = await import('react-native-health-connect');
+  const HealthConnect = loadHealthConnect();
   const days = clampHistoricalRange(query);
   const records: StepDay[] = [];
   for (const batch of chunk(days, HISTORICAL_FETCH_BATCH_SIZE)) {
@@ -267,11 +338,22 @@ export const healthStepProvider: StepDataProvider = {
     try {
       if (Platform.OS === 'ios') return await requestHealthKitPermission();
       if (Platform.OS === 'android') return await requestHealthConnectPermission();
-      return 'denied';
+      // Web (or any other platform) has no health store to ask.
+      return 'unsupported';
     } catch {
-      // Native module isn't linked (e.g. running in Expo Go, or web) —
-      // fail closed rather than throwing out of onboarding.
-      return 'denied';
+      // Native module isn't linked (e.g. running in Expo Go) — this build
+      // can't read health data at all, so asking again won't help. Fail
+      // closed rather than throwing out of onboarding.
+      return 'unsupported';
+    }
+  },
+  async getPermissionStatus() {
+    try {
+      if (Platform.OS === 'ios') return await getHealthKitPermissionStatus();
+      if (Platform.OS === 'android') return await getHealthConnectPermissionStatus();
+      return 'unsupported';
+    } catch {
+      return 'unsupported';
     }
   },
   async getSnapshot() {
