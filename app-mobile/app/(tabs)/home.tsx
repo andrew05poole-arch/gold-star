@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { colors, fontFamily, spacing } from '@/lib/theme';
 import { useStepData } from '@/lib/useStepData';
@@ -17,6 +17,7 @@ import { ProgressBar } from '@/components/ProgressBar';
 import { RivalPaceSliver } from '@/components/RivalPaceSliver';
 import { Card } from '@/components/Card';
 import { Text } from '@/components/Text';
+import { PrimaryButton } from '@/components/PrimaryButton';
 import type { Challenge, RivalStatus } from '@/lib/types';
 
 // Beyond this age a successful sync is no longer "fresh" — shown as a
@@ -25,7 +26,10 @@ const STALE_SYNC_THRESHOLD_MS = 30 * 60 * 1000; // 30 minutes
 
 export default function Home() {
   const router = useRouter();
-  const { data, isLoading, lastSyncedAt, syncFailed } = useStepData();
+  const { data, isLoading, isSyncing, lastSyncedAt, syncFailed, syncNow } = useStepData();
+  // Only true for a user-initiated pull — automatic foreground re-syncs
+  // (see lib/useStepData.ts) update quietly without the spinner.
+  const [pullRefreshing, setPullRefreshing] = useState(false);
   const [rival, setRival] = useState<RivalStatus>(fallbackRival);
   const [rivalError, setRivalError] = useState<string | null>(null);
   const [streakDays, setStreakDays] = useState<number | null>(null);
@@ -66,7 +70,13 @@ export default function Home() {
       .catch((e) => setChallengeError(errorMessage(e, "Couldn't load your challenge.")));
   }, [data]);
 
-  if (isLoading || !data) {
+  async function handlePullRefresh() {
+    setPullRefreshing(true);
+    await syncNow();
+    setPullRefreshing(false);
+  }
+
+  if (isLoading) {
     return (
       <ScreenContainer scroll={false}>
         <View style={styles.loading}>
@@ -76,20 +86,32 @@ export default function Home() {
     );
   }
 
+  if (!data) {
+    // The very first read of today's steps failed (previously this left
+    // Home on a spinner forever). Offer a retry instead.
+    return (
+      <ScreenContainer scroll={false}>
+        <View style={styles.loading}>
+          <Text style={styles.loadFailedTitle}>Couldn't read your steps</Text>
+          <Text style={styles.loadFailedBody}>Check your connection and try again.</Text>
+          <PrimaryButton label="Try again" onPress={syncNow} loading={isSyncing} style={styles.loadFailedButton} />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
   const goalPct = data.todaySteps / data.dailyGoal;
   const remaining = Math.max(0, data.dailyGoal - data.todaySteps);
 
-  // The background write-through (see lib/useStepData.ts) either hasn't
-  // resolved yet (lastSyncedAt still null, syncFailed still false) or has
-  // settled one way or the other — never both, since there's a single
-  // attempt per mount.
+  // Sync status comes from the shared store in lib/stepSync.ts: syncFailed
+  // reflects the most recent attempt (cleared by the next success), while
+  // lastSyncedAt keeps the time of the last success even after a failure.
   const syncStale = lastSyncedAt != null && Date.now() - lastSyncedAt.getTime() > STALE_SYNC_THRESHOLD_MS;
-  const syncWarning = Boolean(syncFailed) || syncStale;
 
   const activeChallenge = challenges ? selectPrimaryActiveChallenge(challenges) : null;
 
   return (
-    <ScreenContainer>
+    <ScreenContainer onRefresh={handlePullRefresh} refreshing={pullRefreshing}>
       <View style={styles.header}>
         <Text style={styles.greeting}>Today</Text>
         <StreakFlame days={streakDays} />
@@ -107,11 +129,19 @@ export default function Home() {
             ? `${formatSteps(remaining)} steps to your ${formatSteps(data.dailyGoal)} goal`
             : `Goal smashed! ${formatSteps(data.dailyGoal)} 🎉`}
         </Text>
-        {(lastSyncedAt || syncFailed) && (
-          <Text style={[styles.syncStatus, syncWarning && styles.syncStatusWarning]}>
-            {syncFailed ? 'Sync failed' : `Last synced ${formatRelativeTime(lastSyncedAt!.toISOString())}`}
-            {!syncFailed && syncStale ? ' · data may be stale' : ''}
-          </Text>
+        {isSyncing && !pullRefreshing ? (
+          <Text style={styles.syncStatus}>Syncing…</Text>
+        ) : syncFailed ? (
+          <Pressable onPress={syncNow} accessibilityRole="button" hitSlop={8}>
+            <Text style={[styles.syncStatus, styles.syncStatusWarning]}>Sync failed · Tap to retry</Text>
+          </Pressable>
+        ) : (
+          lastSyncedAt && (
+            <Text style={[styles.syncStatus, syncStale && styles.syncStatusWarning]}>
+              {`Last synced ${formatRelativeTime(lastSyncedAt.toISOString())}`}
+              {syncStale ? ' · data may be stale' : ''}
+            </Text>
+          )
         )}
       </Card>
 
@@ -151,6 +181,15 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 300 },
+  loadFailedTitle: { fontFamily: fontFamily.extraBold, fontSize: 18, color: colors.textPrimary, textAlign: 'center' },
+  loadFailedBody: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 14,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: spacing.xs,
+  },
+  loadFailedButton: { marginTop: spacing.lg, alignSelf: 'stretch' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

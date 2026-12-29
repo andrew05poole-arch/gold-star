@@ -1,19 +1,38 @@
 import { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '@/lib/theme';
 
 interface Props {
   children: ReactNode;
   scroll?: boolean;
+  /**
+   * Pass `onRefresh` (and `refreshing`) to enable pull-to-refresh on a
+   * scrolling screen. Ignored when `scroll` is false.
+   */
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }
 
 /** Shared safe-area + background wrapper with consistent horizontal padding. */
-export function ScreenContainer({ children, scroll = true }: Props) {
+export function ScreenContainer({ children, scroll = true, onRefresh, refreshing = false }: Props) {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       {scroll ? (
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.primary}
+                colors={[colors.primary]}
+              />
+            ) : undefined
+          }
+        >
           {children}
         </ScrollView>
       ) : (

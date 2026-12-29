@@ -24,6 +24,7 @@ import { Card } from '@/components/Card';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Text } from '@/components/Text';
 import { DailyGoalPicker } from '@/components/DailyGoalPicker';
+import { StepSyncCard } from '@/components/StepSyncCard';
 import type { ChallengeBadgeSummary, SocialCounts, User } from '@/lib/types';
 
 const BIO_MAX_LENGTH = 160;
@@ -265,6 +266,8 @@ export default function Profile() {
           </Card>
         </View>
       )}
+
+      <StepSyncCard />
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Display name</Text>

@@ -39,7 +39,7 @@ export async function importHistoricalSteps(input: HistoricalStepImportInput): P
   // "Historical" always means strictly-before-today — see
   // lib/api/stepRecords.ts's upsertHistoricalStepRecords doc comment for why
   // today must stay on the live sensor write-through path
-  // (useStepData.ts's upsertTodayStepRecord) instead of this bulk one.
+  // (lib/stepSync.ts's upsertTodayStepRecord) instead of this bulk one.
   const endDate = addLocalDays(startOfLocalDay(requestedAt), -1);
   const startDate = addLocalDays(endDate, -(rangeDays - 1));
   const periodStart = localDateKey(startDate);
