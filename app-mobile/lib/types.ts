@@ -5,7 +5,18 @@
 
 export type StepSource = 'healthkit' | 'googlefit' | 'mock';
 
-export type PermissionStatus = 'undetermined' | 'granted' | 'denied';
+/**
+ * Health-data (step) read permission.
+ * - 'undetermined': not asked yet, or the platform can't tell us (iOS never
+ *   reveals whether a HealthKit *read* permission was granted).
+ * - 'denied': the device supports health data but the user said no.
+ * - 'unsupported': this device/build can't provide step data at all — e.g.
+ *   Health Connect not installed (or needs an update) on Android, a device
+ *   without HealthKit, web, or a build without the native health module.
+ *   Asking again won't help; the copy should say so (see
+ *   lib/healthConnectionCopy.ts).
+ */
+export type PermissionStatus = 'undetermined' | 'granted' | 'denied' | 'unsupported';
 
 export interface User {
   id: string;

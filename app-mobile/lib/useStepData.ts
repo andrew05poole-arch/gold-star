@@ -26,6 +26,12 @@ export interface StepDataProvider {
    * steps that day".
    */
   getHistoricalDailySteps(query: HistoricalStepQuery): Promise<StepDay[]>;
+  /**
+   * Current permission state WITHOUT showing a system prompt — used by
+   * Profile's health connection card (#79). Optional; callers treat a
+   * missing implementation as 'undetermined'.
+   */
+  getPermissionStatus?(): Promise<PermissionStatus>;
 }
 
 const REFERENCE_STRIDE_CM = 71;
@@ -81,6 +87,9 @@ function generateMockHistoricalDay(dateKey: string, isWeekend: boolean): number 
 const mockStepProvider: StepDataProvider = {
   async requestPermission() {
     await delay(600);
+    return 'granted';
+  },
+  async getPermissionStatus() {
     return 'granted';
   },
   async getSnapshot() {
