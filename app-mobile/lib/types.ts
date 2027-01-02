@@ -305,6 +305,7 @@ export interface PublicProfile {
   isFollowing: boolean; // true if the signed-in caller follows this profile
   friendCount: number;
   friendshipStatus: FriendshipStatus;
+  isBlocked: boolean; // true if the signed-in caller has blocked this profile (#85)
   badges: ChallengeBadgeSummary;
 }
 
@@ -313,4 +314,67 @@ export interface SocialCounts {
   friends: number;
   followers: number;
   following: number;
+}
+
+// ---------------------------------------------------------------------------
+// Commitment Pool (0030_commitment_pool.sql). A private, invite-only
+// real-money-stake season. See lib/api/pool.ts and lib/pool/rules.ts.
+// ---------------------------------------------------------------------------
+
+export type PoolSeasonStatus = 'draft' | 'active' | 'closed';
+export type PoolProofStatus = 'pending' | 'verified' | 'rejected';
+
+export type PoolLedgerEventType =
+  | 'joined'
+  | 'buyin_paid'
+  | 'proof_submitted'
+  | 'proof_verified'
+  | 'proof_rejected'
+  | 'mulligan_consumed'
+  | 'eliminated'
+  | 'override'
+  | 'payout_computed'
+  | 'payout_paid';
+
+export interface PoolSeason {
+  id: string;
+  name: string;
+  commissionerId: string;
+  isCommissioner: boolean;
+  startsOn: string; // 'YYYY-MM-DD'
+  endsOn: string;
+  dailyTarget: number;
+  buyInCents: number;
+  mulligansPerWeek: number;
+  timezone: string;
+  inviteCode: string;
+  status: PoolSeasonStatus;
+}
+
+export interface PoolMember {
+  userId: string;
+  displayName: string;
+  avatarColor: string;
+  avatarUrl?: string;
+  joinedOn: string;
+  buyInPaid: boolean;
+  isMe: boolean;
+}
+
+export interface PoolProof {
+  id: string;
+  userId: string;
+  claimDate: string;
+  steps: number;
+  screenshotPath: string | null;
+  status: PoolProofStatus;
+  submittedAt: string;
+}
+
+export interface PoolLedgerEntry {
+  id: string;
+  userId: string | null;
+  eventType: PoolLedgerEventType;
+  data: Record<string, unknown>;
+  createdAt: string;
 }

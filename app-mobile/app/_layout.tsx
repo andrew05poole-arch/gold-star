@@ -36,6 +36,11 @@ export default function RootLayout() {
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="challenge/[id]" />
             <Stack.Screen name="profile/[userId]" />
+            <Stack.Screen name="pool/index" />
+            <Stack.Screen name="pool/create" />
+            <Stack.Screen name="pool/join" />
+            <Stack.Screen name="pool/commissioner" />
+            <Stack.Screen name="pool/graveyard" />
             <Stack.Screen name="privacy" />
           </Stack>
         </ErrorBoundary>

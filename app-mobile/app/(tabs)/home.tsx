@@ -145,6 +145,11 @@ export default function Home() {
         challenges !== null &&
         !challengeError && <Text style={styles.noChallenge}>No active challenge</Text>
       )}
+
+      <Card style={styles.challengeCard} onPress={() => router.push('/pool')}>
+        <Text style={styles.cardLabel}>COMMITMENT POOL</Text>
+        <Text style={styles.challengeTitle}>Stake your steps →</Text>
+      </Card>
     </ScreenContainer>
   );
 }
