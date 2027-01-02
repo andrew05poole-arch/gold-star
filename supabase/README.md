@@ -243,6 +243,35 @@ Report / block path — safety & trust (issue #85,
   city/country/global leaderboards and from comment threads. The block already
   removes them from every friend-scoped surface and stops all direct contact.
 
+### 0030_commitment_pool.sql — the Commitment Pool World
+
+- Adds a private, invite-only real-money-stake season: `pool_seasons` (config:
+  dates, daily target, buy-in cents, mulligans/week, invite code, status),
+  `pool_members` (roster + `buy_in_paid`), `pool_proofs` (one current row per
+  member per day), and `pool_ledger` (append-only audit trail).
+- `pool_ledger` is append-only by design — members get a SELECT policy only;
+  every write goes through a `security definer` RPC (same pattern as
+  `points_transactions` in 0026). Event types: joined, buyin_paid,
+  proof_submitted, proof_verified/rejected, mulligan_consumed, eliminated,
+  override, payout_computed, payout_paid.
+- RLS: `is_pool_member(season_id)` (security definer, so it doesn't recurse
+  through its own policy) gates every read to members of that season; only the
+  season's commissioner can verify/override/mark-paid/close (checked inside the
+  RPCs).
+- RPCs: `create_pool_season`, `join_pool_season` (allowed only through the end
+  of week 1 — a safe, server-knowable proxy for "before the first
+  elimination"), `mark_buyin_paid`, `submit_proof` (replaces a pending/rejected
+  row; a verified row is protected), `verify_proof`, `override_day` (written
+  reason required), `close_season`, `mark_payout_paid`.
+- **Elimination/payout math is NOT in SQL.** It lives once, in the pure,
+  unit-tested TypeScript engine `app-mobile/lib/pool/rules.ts`. `close_season`
+  takes the engine's computed result and snapshots it into the ledger, so the
+  audit trail records the "why" without a second (untested) implementation.
+  Money moves off-app (Venmo/Zelle); the commissioner marks paid.
+- Storage: a **private** `pool-proofs` bucket for optional nightly screenshots,
+  paths `{season_id}/{user_id}/{claim_date}.<ext>` — members of a season read
+  its folder, a user writes only their own subfolder.
+
 ## Testing / verifying migrations
 
 There is no automated test harness for the SQL in this repo (no CI step

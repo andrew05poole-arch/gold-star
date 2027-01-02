@@ -217,6 +217,7 @@ Work completed that wasn't explicitly enumerated above:
 - Custom challenge creation UI
 - Real HealthKit / Health Connect `StepDataProvider` (`app-mobile/lib/healthStepProvider.ts`), gated behind `EXPO_PUBLIC_USE_REAL_HEALTH_PROVIDER` pending manual device verification — see §13.6
 - Report / block user path (`supabase/migrations/0029_report_block.sql`, profile-screen actions) — a safety baseline for the public profiles/leaderboards/feed; blocking severs friendship + follow and is enforced DB-side. Public-board/comment filtering of blocked users remains a documented follow-up.
+- **Commitment Pool World** (`supabase/migrations/0030_commitment_pool.sql`, `app-mobile/lib/pool/*`, `app-mobile/app/pool/*`) — the first real-money-stake League World: a private, invite-only friends-and-family season with a buy-in, a daily step target, weekly mulligan, public elimination "graveyard", and a survivors-split payout. No payment processing (money moves off-app; the commissioner marks paid). Elimination/payout is a pure, unit-tested rules engine; every consequential decision is recorded in an append-only ledger. Manual step entry is the source of truth (auto-prefilled from health data when available), so a full season runs with **zero** health permissions — it deliberately routes around the not-yet-device-verified health path rather than clearing the Production Completion Gate. See `docs/COMMITMENT_POOL.md`.
 
 ---
 
